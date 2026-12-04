@@ -1,6 +1,6 @@
 module walk
     use precision
-    use geometry_types
+    use types_geometry
     use predicates
     implicit none
 
