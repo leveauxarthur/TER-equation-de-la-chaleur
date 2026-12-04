@@ -35,7 +35,7 @@ $(BUILD)/delaunay_ball.o: delaunay_ball.f90 $(BUILD)/types_geometry.o $(BUILD)/p
 $(BUILD)/delaunay.o: delaunay.f90 $(BUILD)/sorting.o $(BUILD)/walk.o $(BUILD)/cavity.o $(BUILD)/delaunay_ball.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
-$(BUILD)/mesh_tools.o: mesh_tools.f90 $(BUILD)/types_geometry.o
+$(BUILD)/mesh_tools.o: mesh_tools.f90 $(BUILD)/types_geometry.o $(BUILD)/predicates.o $(BUILD)/delaunay.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
 $(BUILD)/boundary_conditions.o: boundary_conditions.f90 $(BUILD)/types_geometry.o
