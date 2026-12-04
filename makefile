@@ -41,7 +41,7 @@ $(BUILD)/mesh_tools.o: mesh_tools.f90 $(BUILD)/types_geometry.o $(BUILD)/predica
 $(BUILD)/boundary_conditions.o: boundary_conditions.f90 $(BUILD)/types_geometry.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
-$(BUILD)/thermal_solver.o: thermal_solver.f90 $(BUILD)/types_geometry.o $(BUILD)/boundary_conditions.o
+$(BUILD)/thermal_solver.o: thermal_solver.f90 $(BUILD)/precision.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
 $(BUILD)/output.o: output.f90 $(BUILD)/types_geometry.o
