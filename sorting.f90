@@ -1,21 +1,19 @@
 module sorting
-
+    use precision
+    use types_geometry
     implicit none
 
-    contains
+contains
 
-    subroutine sort_points(points, order)
-
+    subroutine sort_points(points, nb_points, order)
+        type(Point), intent(in) :: points(:)
         integer, intent(in) :: nb_points
-        integer, intent(out),dimension(nb_points) :: order
-
+        integer, intent(out) :: order(nb_points)
         integer :: i
 
         do i = 1, nb_points
             order(i) = i
         end do
-
     end subroutine sort_points
 
-
-end module sorting 
+end module sorting
