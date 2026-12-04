@@ -29,7 +29,7 @@ $(BUILD)/walk.o: walk.f90 $(BUILD)/predicates.o $(BUILD)/types_geometry.o
 $(BUILD)/cavity.o: cavity.f90 $(BUILD)/predicates.o $(BUILD)/types_geometry.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
-$(BUILD)/delaunay_ball.o: delaunay_ball.f90 $(BUILD)/types_geometry.o
+$(BUILD)/delaunay_ball.o: delaunay_ball.f90 $(BUILD)/types_geometry.o $(BUILD)/predicates.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
 $(BUILD)/delaunay.o: delaunay.f90 $(BUILD)/walk.o $(BUILD)/cavity.o $(BUILD)/delaunay_ball.o
