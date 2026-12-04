@@ -1,55 +1,71 @@
 module boundary_conditions
 
     use precision
-    use types_geometry
+    use geometry_types
     implicit none
+
+    ! Codes d'identification des conditions aux limites (accessibles depuis main.f90)
+    integer, parameter, public :: CL_INTERNE = 0   ! Arête interne (conduction pure)
+    integer, parameter, public :: CL_ROBIN   = 30  ! Bord convectif (loi de Newton)
 
 contains
 
-    subroutine tagger_frontieres(nb_aretes, maille_arete, milieu_arete, cl_arete, &
-                                 x_min, x_max, y_min, y_max)
+    ! =========================================================================
+    ! 1. IDENTIFICATION TOPOLOGIQUE DES BORDS DU DOMAINE
+    ! Fonctionne pour n'importe quelle géométrie (carré, hexagone, octogone...)
+    ! =========================================================================
+    subroutine tagger_frontieres(nb_aretes, maille_arete, cl_arete)
         integer, intent(in)  :: nb_aretes
         integer, intent(in)  :: maille_arete(:,:)
-        real(pr), intent(in) :: milieu_arete(:,:) ! Coordonnées (x,y) du centre de l'arête
-        real(pr), intent(in) :: x_min, x_max, y_min, y_max
         integer, intent(out) :: cl_arete(:)
-        
-        integer  :: k
-        real(pr) :: x, y
-        ! Tolérance pour les comparaisons de réels (les floats ne sont jamais strictement égaux)
-        real(pr), parameter :: tol = 1.0e-5_pr
 
-        ! Initialisation par défaut : 0 = arête interne
-        cl_arete = 0 
+        integer :: k
+
+        ! Initialisation par défaut : toutes les arêtes sont internes
+        cl_arete = CL_INTERNE
 
         do k = 1, nb_aretes
-            ! 1. Filtre Topologique : Voisin manquant = Arête de bord
+            ! Filtre topologique : un voisin manquant (0) signifie arête de bord
             if (maille_arete(k, 2) == 0) then
-                
-                ! 2. Filtre Géométrique : Récupération des coordonnées du centre de l'arête
-                x = milieu_arete(k, 1)
-                y = milieu_arete(k, 2)
-
-                ! Bord gauche (Température Tg)
-                if (abs(x - x_min) < tol) then
-                    cl_arete(k) = 10 
-                    
-                ! Bord droit (Température Td)
-                else if (abs(x - x_max) < tol) then
-                    cl_arete(k) = 11 
-                    
-                ! Bords haut et bas (Isolation / Flux nul)
-                else if (abs(y - y_min) < tol .or. abs(y - y_max) < tol) then
-                    cl_arete(k) = 20 
-                    
-                ! Sécurité : Bords obliques ou non prévus (Neumann par défaut)
-                else
-                    cl_arete(k) = 20 
-                end if
-                
+                cl_arete(k) = CL_ROBIN
             end if
         end do
-        
+
     end subroutine tagger_frontieres
+
+
+    ! =========================================================================
+    ! 2. CONVECTION SUR UN BORD DU DOMAINE (Condition de Robin)
+    ! Calcule la contribution d'une arête frontière à la diagonale de A et à b
+    ! Loi de Newton couplée à la conduction sur la demi-maille :
+    !   h_eff = (lambda * h) / (lambda + h * d_k)
+    ! =========================================================================
+    subroutine contribution_convection_bord(lambda, h_conv, epaisseur, l_k, d_k, T_env, &
+                                            coef_diag, rhs_bord)
+        real(pr), intent(in)  :: lambda, h_conv, epaisseur
+        real(pr), intent(in)  :: l_k, d_k, T_env
+        real(pr), intent(out) :: coef_diag, rhs_bord
+
+        real(pr) :: h_eff
+
+        h_eff     = (lambda * h_conv) / (lambda + h_conv * d_k)
+        coef_diag = epaisseur * l_k * h_eff
+        rhs_bord  = coef_diag * T_env
+
+    end subroutine contribution_convection_bord
+
+
+    ! =========================================================================
+    ! 3. CONVECTION SUR LES DEUX FACES DE LA PLAQUE (Haut + Bas)
+    ! Issu du passage 3D -> 2D (terme de puits surfacique : 2 * h * A_i * (T - T_env))
+    ! =========================================================================
+    subroutine contribution_convection_faces(h_conv, aire_i, T_env, coef_diag, rhs_face)
+        real(pr), intent(in)  :: h_conv, aire_i, T_env
+        real(pr), intent(out) :: coef_diag, rhs_face
+
+        coef_diag = 2.0_pr * h_conv * aire_i
+        rhs_face  = coef_diag * T_env
+
+    end subroutine contribution_convection_faces
 
 end module boundary_conditions
