@@ -1,7 +1,7 @@
 module post_traitement
 
     use precision
-    use geometry_types
+    use types_geometry
     implicit none
 
 contains
