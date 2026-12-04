@@ -1,8 +1,14 @@
-1.0
-100.0
-0.0
-0.0
-1.0
-2.0
-maillage_test.mesh
-1.0
+0.15        ! R_hex : rayon de l'hexagone [m] (estimation provisoire)
+0.05        ! L_res : cote de la resistance carree [m] (estimation provisoire)
+0.003       ! epaisseur : epaisseur de la plaque [m] (estimation provisoire)
+15          ! n_sub : subdivisions par cote de l'hexagone [-]
+5           ! nb_iter_lloyd : iterations de regularisation de Lloyd [-]
+16.0        ! lambda : conductivite inox 304 [W/(m.K)] (estimation)
+7900.0      ! rho : masse volumique inox [kg/m^3] (estimation)
+500.0       ! cp : capacite thermique massique inox [J/(kg.K)] (estimation)
+10.0        ! h_conv : convection naturelle air [W/(m^2.K)]
+25.0        ! P_res : puissance de la resistance [W] (estimation provisoire)
+20.0        ! T_init : temperature initiale [°C]
+20.0        ! T_amb : temperature ambiante [°C]
+1.0         ! dt : pas de temps [s]
+300.0       ! t_max : duree totale de simulation [s]
