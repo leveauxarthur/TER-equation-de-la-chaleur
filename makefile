@@ -52,7 +52,7 @@ $(BUILD)/post_traitement.o: post_traitement.f90 $(BUILD)/precision.o $(BUILD)/ty
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
 # Le main dépend de post_traitement (et des autres modules)
-$(BUILD)/main.o: main.f90 $(BUILD)/precision.o $(BUILD)/types_geometry.o $(BUILD)/delaunay.o $(BUILD)/thermal_solver.o $(BUILD)/output.o $(BUILD)/post_traitement.o
+$(BUILD)/main.o: main.f90 $(BUILD)/precision.o $(BUILD)/types_geometry.o $(BUILD)/delaunay.o $(BUILD)/mesh_tools.o $(BUILD)/boundary_conditions.o $(BUILD)/thermal_solver.o $(BUILD)/output.o $(BUILD)/post_traitement.o
 	$(FC) $(FFLAGS) -J$(BUILD) -I$(BUILD) -c $< -o $@
 
 # Édition des liens avec tous les objets générés
