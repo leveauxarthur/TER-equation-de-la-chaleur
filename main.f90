@@ -1,7 +1,7 @@
 program main
 
     use precision
-    use geometry_types
+    use types_geometry
     ! use delaunay           
     ! use boundary_conditions
     ! use thermal_solver
