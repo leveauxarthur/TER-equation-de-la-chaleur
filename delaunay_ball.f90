@@ -4,22 +4,19 @@ module delaunay_ball
     use predicates
     implicit none
 
-    private
-    public :: construire_boule_delaunay
-
 contains
 
     !> Reconstruit la triangulation en reliant le nouveau sommet idx_point_nouveau
     !> aux arêtes frontières de la cavité, puis met à jour toutes les adjacences.
     subroutine construire_boule_delaunay(maillage, idx_point_nouveau, cavity_tris, &
                                          n_cavity, boundary_edges, n_boundary, tri_dernier)
-        type(Mesh), intent(inout)      :: maillage
-        integer, intent(in)            :: idx_point_nouveau
-        integer, intent(in)            :: cavity_tris(:)
-        integer, intent(in)            :: n_cavity
-        type(Edge), intent(in)         :: boundary_edges(:)
-        integer, intent(in)            :: n_boundary
-        integer, intent(out)           :: tri_dernier
+        type(Mesh), intent(inout) :: maillage
+        integer, intent(in)       :: idx_point_nouveau
+        integer, intent(in)       :: cavity_tris(:)
+        integer, intent(in)       :: n_cavity
+        type(Edge), intent(in)    :: boundary_edges(:)
+        integer, intent(in)       :: n_boundary
+        integer, intent(out)      :: tri_dernier
 
         integer, allocatable :: nouveaux_tris(:)
         integer, allocatable :: tri_depart_sommet(:)
