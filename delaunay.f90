@@ -1,162 +1,189 @@
-module delaunay_ball
+module delaunay
     use precision
     use types_geometry
     use predicates
+    use sorting
+    use walk
+    use cavity
+    use delaunay_ball
     implicit none
+
+    private
+    public :: generer_triangulation_delaunay
 
 contains
 
-    !> Reconstruit la triangulation en reliant le nouveau sommet idx_point_nouveau
-    !> aux arêtes frontières de la cavité, puis met à jour toutes les adjacences.
-    subroutine construire_boule_delaunay(maillage, idx_point_nouveau, cavity_tris, &
-                                         n_cavity, boundary_edges, n_boundary, tri_dernier)
+    !> Construit la triangulation de Delaunay 2D d'un nuage de points stocké dans maillage%points.
+    !> Entrée  : maillage%points(1:nb_points) et maillage%nb_points renseignés.
+    !> Sortie  : maillage%triangles(1:nb_triangles) contenant la triangulation active propre.
+    subroutine generer_triangulation_delaunay(maillage)
         type(Mesh), intent(inout) :: maillage
-        integer, intent(in)       :: idx_point_nouveau
-        integer, intent(in)       :: cavity_tris(:)
-        integer, intent(in)       :: n_cavity
-        type(Edge), intent(in)    :: boundary_edges(:)
-        integer, intent(in)       :: n_boundary
-        integer, intent(out)      :: tri_dernier
 
-        integer, allocatable :: nouveaux_tris(:)
-        integer, allocatable :: tri_depart_sommet(:)
-        integer :: k, idx_tri, s1, s2, tmp, tri_ext, arete_ext
-        integer :: nb_tris_requis, tri_voisin_suivant
-        type(Point) :: p_new, p1, p2
+        integer :: nb_points_reels, idx_super(3)
+        integer :: k, idx_pt, tri_courant, tri_cible
+        integer :: n_cavity, n_boundary
+        integer, allocatable :: order(:)
+        integer, allocatable :: cavity_tris(:)
+        type(Edge), allocatable :: boundary_edges(:)
 
-        if (n_boundary <= 0) then
-            tri_dernier = 0
+        nb_points_reels = maillage%nb_points
+        if (nb_points_reels < 3) then
+            print *, "Erreur (delaunay) : au moins 3 points sont requis."
+            maillage%nb_triangles = 0
             return
         end if
 
-        allocate(nouveaux_tris(n_boundary))
-        allocate(tri_depart_sommet(maillage%nb_points))
-        tri_depart_sommet = 0
+        ! 1. Création du super-triangle englobant tous les points
+        call initialiser_super_triangle(maillage, nb_points_reels, idx_super)
+        tri_courant = 1
 
-        ! 1. Désactivation des anciens triangles de la cavité
-        do k = 1, n_cavity
-            idx_tri = cavity_tris(k)
-            maillage%triangles(idx_tri)%active = .false.
-            maillage%triangles(idx_tri)%neighbor = 0
+        ! 2. Tri des indices des points à insérer
+        allocate(order(nb_points_reels))
+        call sort_points(maillage%points(1:nb_points_reels), nb_points_reels, order)
+
+        ! Allocation des tableaux de travail de taille confortable
+        allocate(cavity_tris(2 * nb_points_reels + 10))
+        allocate(boundary_edges(2 * nb_points_reels + 10))
+
+        ! 3. Boucle d'insertion incrémentale (Bowyer-Watson)
+        do k = 1, nb_points_reels
+            idx_pt = order(k)
+
+            ! Étape A : Localisation par marche (Walk)
+            tri_cible = localiser_triangle(maillage, maillage%points(idx_pt), tri_courant)
+            if (tri_cible == 0) then
+                print *, "Erreur (delaunay) : echec de localisation pour le point ", idx_pt
+                exit
+            end if
+
+            ! Étape B : Creusement de la cavité (Cavity)
+            call construire_cavite(maillage, maillage%points(idx_pt), tri_cible, &
+                                   cavity_tris, n_cavity, boundary_edges, n_boundary)
+
+            ! Étape C : Reconnexion de la boule de Delaunay (DelaunayBall)
+            call construire_boule_delaunay(maillage, idx_pt, cavity_tris, n_cavity, &
+                                           boundary_edges, n_boundary, tri_courant)
         end do
 
-        ! 2. Vérification de la capacité du tableau maillage%triangles
-        nb_tris_requis = maillage%nb_triangles + max(0, n_boundary - n_cavity)
-        call assurer_capacite_triangles(maillage, nb_tris_requis)
+        ! 4. Suppression des 3 sommets virtuels et des triangles incidents au super-triangle
+        call nettoyer_super_triangle(maillage, nb_points_reels, idx_super)
 
-        p_new = maillage%points(idx_point_nouveau)
+        deallocate(order, cavity_tris, boundary_edges)
 
-        ! 3. Création des nouveaux triangles et reconnexion externe
-        do k = 1, n_boundary
-            ! Recyclage des emplacements libérés par la cavité, puis ajout en fin de tableau
-            if (k <= n_cavity) then
-                idx_tri = cavity_tris(k)
+    end subroutine generer_triangulation_delaunay
+
+
+    !> Ajoute 3 sommets virtuels formant un triangle géant autour du nuage de points
+    !> et initialise le premier triangle actif (orienté dans le sens direct CCW).
+    subroutine initialiser_super_triangle(maillage, nb_points_reels, idx_super)
+        type(Mesh), intent(inout) :: maillage
+        integer, intent(in)       :: nb_points_reels
+        integer, intent(out)      :: idx_super(3)
+
+        real(pr) :: xmin, xmax, ymin, ymax, dx, dy, dmax, xmid, ymid
+        type(Point), allocatable :: pts_temp(:)
+        integer :: i
+
+        xmin = maillage%points(1)%x
+        xmax = xmin
+        ymin = maillage%points(1)%y
+        ymax = ymin
+
+        do i = 2, nb_points_reels
+            xmin = min(xmin, maillage%points(i)%x)
+            xmax = max(xmax, maillage%points(i)%x)
+            ymin = min(ymin, maillage%points(i)%y)
+            ymax = max(ymax, maillage%points(i)%y)
+        end do
+
+        dx = xmax - xmin
+        dy = ymax - ymin
+        dmax = max(dx, dy)
+        if (dmax <= 0.0_pr) dmax = 1.0_pr
+
+        xmid = 0.5_pr * (xmin + xmax)
+        ymid = 0.5_pr * (ymin + ymax)
+
+        ! Agrandissement du tableau de points pour loger les 3 sommets du super-triangle
+        allocate(pts_temp(nb_points_reels + 3))
+        pts_temp(1:nb_points_reels) = maillage%points(1:nb_points_reels)
+        call move_alloc(pts_temp, maillage%points)
+
+        idx_super = (/ nb_points_reels + 1, nb_points_reels + 2, nb_points_reels + 3 /)
+        maillage%nb_points = nb_points_reels + 3
+
+        ! Coordonnées très larges (facteur 50) pour éviter tout effet de bord sur incircle
+        maillage%points(idx_super(1)) = Point(xmid - 50.0_pr * dmax, ymid - 20.0_pr * dmax)
+        maillage%points(idx_super(2)) = Point(xmid + 50.0_pr * dmax, ymid - 20.0_pr * dmax)
+        maillage%points(idx_super(3)) = Point(xmid,                  ymid + 50.0_pr * dmax)
+
+        ! Allocation initiale du tableau de triangles (environ 2*N + 5 en 2D)
+        if (allocated(maillage%triangles)) deallocate(maillage%triangles)
+        allocate(maillage%triangles(2 * nb_points_reels + 16))
+
+        maillage%nb_triangles = 1
+        maillage%triangles(1)%vertex   = idx_super
+        maillage%triangles(1)%neighbor = 0
+        maillage%triangles(1)%active   = .true.
+
+    end subroutine initialiser_super_triangle
+
+
+    !> Désactive les triangles touchant le super-triangle, met à jour les voisins de bord (= 0)
+    !> et compacte le tableau maillage%triangles pour ne garder que les triangles actifs.
+    subroutine nettoyer_super_triangle(maillage, nb_points_reels, idx_super)
+        type(Mesh), intent(inout) :: maillage
+        integer, intent(in)       :: nb_points_reels
+        integer, intent(in)       :: idx_super(3)
+
+        integer, allocatable :: nouvel_indice(:)
+        type(Triangle), allocatable :: tris_propres(:)
+        type(Point), allocatable :: pts_propres(:)
+        integer :: t, j, v, nb_actifs, voisin
+
+        allocate(nouvel_indice(maillage%nb_triangles))
+        nouvel_indice = 0
+        nb_actifs = 0
+
+        ! 1. Identification des triangles strictement intérieurs au domaine réel
+        do t = 1, maillage%nb_triangles
+            if (.not. maillage%triangles(t)%active) cycle
+
+            if (any(maillage%triangles(t)%vertex == idx_super(1)) .or. &
+                any(maillage%triangles(t)%vertex == idx_super(2)) .or. &
+                any(maillage%triangles(t)%vertex == idx_super(3))) then
+                maillage%triangles(t)%active = .false.
             else
-                maillage%nb_triangles = maillage%nb_triangles + 1
-                idx_tri = maillage%nb_triangles
-            end if
-            nouveaux_tris(k) = idx_tri
-
-            s1 = boundary_edges(k)%vertex(1)
-            s2 = boundary_edges(k)%vertex(2)
-            tri_ext = boundary_edges(k)%outside_triangle
-
-            ! Garantie de l'orientation trigonométrique directe (orient2d > 0)
-            p1 = maillage%points(s1)
-            p2 = maillage%points(s2)
-            if (orient2d(p_new, p1, p2) < 0.0_pr) then
-                tmp = s1
-                s1 = s2
-                s2 = tmp
-            end if
-
-            ! Convention : vertex(1) = p_new -> arête locale 1 = (s1, s2) = bord de cavité
-            maillage%triangles(idx_tri)%vertex(1) = idx_point_nouveau
-            maillage%triangles(idx_tri)%vertex(2) = s1
-            maillage%triangles(idx_tri)%vertex(3) = s2
-            maillage%triangles(idx_tri)%neighbor   = 0
-            maillage%triangles(idx_tri)%active     = .true.
-
-            ! Reconnexion avec le triangle survivant à l'extérieur de la cavité
-            maillage%triangles(idx_tri)%neighbor(1) = tri_ext
-            if (tri_ext > 0) then
-                arete_ext = trouver_arete_partagee(maillage%triangles(tri_ext), s1, s2)
-                if (arete_ext > 0) then
-                    maillage%triangles(tri_ext)%neighbor(arete_ext) = idx_tri
-                end if
-            end if
-
-            ! Mémorise que ce triangle quitte le sommet s1 (arête sortante p_new -> s1)
-            tri_depart_sommet(s1) = idx_tri
-        end do
-
-        ! 4. Reconnexion interne en O(n_boundary) entre les triangles de la boule
-        do k = 1, n_boundary
-            idx_tri = nouveaux_tris(k)
-            s2 = maillage%triangles(idx_tri)%vertex(3)
-
-            ! L'arête locale 2 (opposée à s1) relie s2 à p_new :
-            ! elle est partagée avec le triangle dont le vertex(2) vaut s2
-            tri_voisin_suivant = tri_depart_sommet(s2)
-            if (tri_voisin_suivant > 0) then
-                maillage%triangles(idx_tri)%neighbor(2) = tri_voisin_suivant
-                maillage%triangles(tri_voisin_suivant)%neighbor(3) = idx_tri
+                nb_actifs = nb_actifs + 1
+                nouvel_indice(t) = nb_actifs
             end if
         end do
 
-        ! Renvoie un triangle de la boule comme point de départ du prochain Walk
-        tri_dernier = nouveaux_tris(n_boundary)
+        ! 2. Compactage des triangles actifs et renumérotation des voisins
+        allocate(tris_propres(max(1, nb_actifs)))
+        do t = 1, maillage%nb_triangles
+            if (nouvel_indice(t) > 0) then
+                tris_propres(nouvel_indice(t)) = maillage%triangles(t)
+                do j = 1, 3
+                    voisin = tris_propres(nouvel_indice(t))%neighbor(j)
+                    if (voisin > 0) then
+                        tris_propres(nouvel_indice(t))%neighbor(j) = nouvel_indice(voisin)
+                    end if
+                end do
+            end if
+        end do
 
-        deallocate(nouveaux_tris)
-        deallocate(tri_depart_sommet)
+        call move_alloc(tris_propres, maillage%triangles)
+        maillage%nb_triangles = nb_actifs
 
-    end subroutine construire_boule_delaunay
+        ! 3. Retrait des 3 sommets virtuels du tableau maillage%points
+        allocate(pts_propres(nb_points_reels))
+        pts_propres(1:nb_points_reels) = maillage%points(1:nb_points_reels)
+        call move_alloc(pts_propres, maillage%points)
+        maillage%nb_points = nb_points_reels
 
+        deallocate(nouvel_indice)
 
-    !> Retourne l'indice local (1..3) de l'arête d'un triangle reliant les sommets sa et sb,
-    !> ou 0 si l'arête n'appartient pas au triangle.
-    pure function trouver_arete_partagee(tri, sa, sb) result(num_arete)
-        type(Triangle), intent(in) :: tri
-        integer, intent(in)        :: sa, sb
-        integer                    :: num_arete
+    end subroutine nettoyer_super_triangle
 
-        ! Arête 1 opposée au sommet 1 -> sommets (2, 3)
-        if ((tri%vertex(2) == sa .and. tri%vertex(3) == sb) .or. &
-            (tri%vertex(2) == sb .and. tri%vertex(3) == sa)) then
-            num_arete = 1
-        ! Arête 2 opposée au sommet 2 -> sommets (3, 1)
-        else if ((tri%vertex(3) == sa .and. tri%vertex(1) == sb) .or. &
-                 (tri%vertex(3) == sb .and. tri%vertex(1) == sa)) then
-            num_arete = 2
-        ! Arête 3 opposée au sommet 3 -> sommets (1, 2)
-        else if ((tri%vertex(1) == sa .and. tri%vertex(2) == sb) .or. &
-                 (tri%vertex(1) == sb .and. tri%vertex(2) == sa)) then
-            num_arete = 3
-        else
-            num_arete = 0
-        end if
-    end function trouver_arete_partagee
-
-
-    !> Agrandit dynamiquement le tableau maillage%triangles si besoin (facteur 2).
-    subroutine assurer_capacite_triangles(maillage, capacite_min)
-        type(Mesh), intent(inout) :: maillage
-        integer, intent(in)       :: capacite_min
-        type(Triangle), allocatable :: temp(:)
-        integer :: taille_actuelle, nouvelle_taille
-
-        if (.not. allocated(maillage%triangles)) then
-            allocate(maillage%triangles(max(16, capacite_min)))
-            return
-        end if
-
-        taille_actuelle = size(maillage%triangles)
-        if (taille_actuelle < capacite_min) then
-            nouvelle_taille = max(capacite_min, 2 * taille_actuelle)
-            allocate(temp(nouvelle_taille))
-            temp(1:taille_actuelle) = maillage%triangles(1:taille_actuelle)
-            call move_alloc(temp, maillage%triangles)
-        end if
-    end subroutine assurer_capacite_triangles
-
-end module delaunay_ball
+end module delaunay
