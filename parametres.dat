@@ -8,7 +8,8 @@
 500.0       ! cp : capacite thermique massique inox [J/(kg.K)] (estimation)
 10.0        ! h_conv : convection naturelle air [W/(m^2.K)]
 25.0        ! P_res : puissance de la resistance [W] (estimation provisoire)
+60.0        ! t_chauffe : duree d'allumage de la resistance [s]
 20.0        ! T_init : temperature initiale [°C]
 20.0        ! T_amb : temperature ambiante [°C]
-1.0         ! dt : pas de temps [s]
-300.0       ! t_max : duree totale de simulation [s]
+2.0         ! dt : pas de temps [s]
+600.0       ! t_max : duree totale de simulation [s]
