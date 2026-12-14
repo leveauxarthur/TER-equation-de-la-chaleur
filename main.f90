@@ -19,7 +19,7 @@ program main
     integer  :: n_sub, nb_iter_lloyd
 
     ! Propriétés physiques (inox) et conditions thermiques
-    real(pr) :: lambda, rho, cp, h_conv, P_res
+    real(pr) :: lambda, rho, cp, h_conv, P_res, t_chauffe
     real(pr) :: T_init, T_amb, dt, t_max
     real(pr) :: D, alpha_surf, beta_bord
 
@@ -45,7 +45,7 @@ program main
 
     ! Grandeurs de contrôle géométrique et énergétique
     real(pr) :: aire_tot_num, aire_tot_exacte, aire_res_num
-    real(pr) :: P_dissipee_surf, P_dissipee_bord
+    real(pr) :: E_injectee, E_dissipee, E_stockee, P_inst_conv
 
 
     ! ==========================================================================
@@ -62,6 +62,7 @@ program main
     read(10, *) cp              ! Capacité thermique massique [J/(kg.K)]
     read(10, *) h_conv          ! Coefficient d'échange convectif [W/(m^2.K)]
     read(10, *) P_res           ! Puissance thermique de la résistance [W]
+    read(10, *) t_chauffe       ! Durée d'allumage de la résistance [s]
     read(10, *) T_init          ! Température initiale uniforme [K ou °C]
     read(10, *) T_amb           ! Température ambiante extérieure [K ou °C]
     read(10, *) dt              ! Pas de temps [s]
@@ -163,10 +164,11 @@ program main
 
 
     ! ==========================================================================
-    ! 5. ASSEMBLAGE DE LA MATRICE IMPLICITE ET DU SECOND MEMBRE STATIONNAIRE
+    ! 5. ASSEMBLAGE DE LA MATRICE IMPLICITE ET DU SECOND MEMBRE PERMANENT
     ! ==========================================================================
+    ! Plaque posée à plat à l'horizontale : convection sur la face supérieure uniquement
     D          = lambda / (rho * cp)
-    alpha_surf = (2.0_pr * h_conv) / (rho * cp * epaisseur)
+    alpha_surf = h_conv / (rho * cp * epaisseur)
     beta_bord  = h_conv / (rho * cp)
 
     val = 0.0_pr
@@ -191,27 +193,32 @@ program main
         end if
     end do
 
-    ! B. Termes volumiques : inertie (Aire/dt), convection faces haut/bas et source
+    ! B. Termes volumiques permanents : inertie (Aire/dt) et convection face supérieure
     do i = 1, nb_mailles
         val(row_ptr(i)) = val(row_ptr(i)) + aire_maille(i) * (1.0_pr / dt + alpha_surf)
-        b(i)            = b(i) + aire_maille(i) * (source_maille(i) + alpha_surf * T_amb)
+        b(i)            = b(i) + aire_maille(i) * alpha_surf * T_amb
     end do
 
 
     ! ==========================================================================
     ! 6. RESOLUTION TEMPORELLE (EULER IMPLICITE + GRADIENT CONJUGUE)
     ! ==========================================================================
-    ! Export de l'état initial (t = 0) pour ParaView
+    ! Export de l'état initial (t = 0) pour VisIt / ParaView
     call sortie(0, T, coord_noeud, noeud_maille)
 
     call cpu_time(temps_debut)
     Tnp1 = T
     nb_iter_cg_total = 0
+    E_injectee = 0.0_pr
+    E_dissipee = 0.0_pr
 
     do j = 1, N_pas
-        ! Actualisation du second membre avec le terme d'inertie à l'instant n
+        ! Actualisation du second membre avec inertie et source active si t <= t_chauffe
         do i = 1, nb_mailles
             b_imp(i) = b(i) + (aire_maille(i) / dt) * T(i)
+            if (real(j, pr) * dt <= t_chauffe + 1.0e-12_pr) then
+                b_imp(i) = b_imp(i) + aire_maille(i) * source_maille(i)
+            end if
         end do
 
         ! Résolution du système linéaire A * Tnp1 = b_imp
@@ -222,8 +229,21 @@ program main
         ! Avancement en temps
         T = Tnp1
 
-        ! Extraction périodique vers ParaView (10 fichiers répartis sur la simulation)
-        if (mod(j, max(1, N_pas / 10)) == 0 .or. j == N_pas) then
+        ! Comptabilisation de l'énergie injectée et dissipée sur ce pas de temps
+        if (real(j, pr) * dt <= t_chauffe + 1.0e-12_pr) then
+            E_injectee = E_injectee + P_res * dt
+        end if
+        P_inst_conv = sum(h_conv * aire_maille * (T - T_amb))
+        do k = 1, nb_aretes
+            if (cl_arete(k) == 30) then
+                m1 = maille_arete(k, 1)
+                P_inst_conv = P_inst_conv + h_conv * epaisseur * l_arete(k) * (T(m1) - T_amb)
+            end if
+        end do
+        E_dissipee = E_dissipee + P_inst_conv * dt
+
+        ! Extraction périodique vers VisIt / ParaView (100 images réparties sur la simulation)
+        if (mod(j, max(1, N_pas / 100)) == 0 .or. j == N_pas) then
             call sortie(j, T, coord_noeud, noeud_maille)
         end if
     end do
@@ -232,25 +252,18 @@ program main
 
 
     ! ==========================================================================
-    ! 7. BILAN ENERGETIQUE ET LIBERATION DE LA MEMOIRE
+    ! 7. BILAN ENERGETIQUE TRANSITOIRE ET LIBERATION DE LA MEMOIRE
     ! ==========================================================================
-    P_dissipee_surf = sum(2.0_pr * h_conv * aire_maille * (T - T_amb))
-    P_dissipee_bord = 0.0_pr
-    do k = 1, nb_aretes
-        if (cl_arete(k) == 30) then
-            m1 = maille_arete(k, 1)
-            P_dissipee_bord = P_dissipee_bord + h_conv * epaisseur * l_arete(k) * (T(m1) - T_amb)
-        end if
-    end do
+    E_stockee = sum(rho * cp * epaisseur * aire_maille * (T - T_init))
 
     print *, "=========================================================="
     print *, "SIMULATION TERMINEE EN        : ", temps_fin - temps_debut, " sec"
     print *, "Iterations CG moyennes / pas   : ", real(nb_iter_cg_total, pr) / real(N_pas, pr)
     print *, "Temperature min / max finale   : ", minval(T), " / ", maxval(T)
-    print *, "Puissance injectee (W)         : ", P_res
-    print *, "Puissance dissipee totale (W)  : ", P_dissipee_surf + P_dissipee_bord
-    print *, "  dont faces haut/bas (W)      : ", P_dissipee_surf
-    print *, "  dont bords hexagone (W)      : ", P_dissipee_bord
+    print *, "Energie injectee (J)           : ", E_injectee
+    print *, "Energie stockee + dissipee (J) : ", E_stockee + E_dissipee
+    print *, "  dont stockee dans inox (J)   : ", E_stockee
+    print *, "  dont dissipee par air (J)    : ", E_dissipee
     print *, "=========================================================="
 
     deallocate(val, col_ind, row_ptr, b, b_imp, T, Tnp1, ptr_temp)
